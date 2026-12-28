@@ -1,1 +1,690 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>🏁 온라인 레이싱</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0a0e14;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Malgun Gothic',sans-serif;color:#e6edf3}
+  #wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+  canvas{display:block;touch-action:none;border-radius:12px;box-shadow:0 0 60px rgba(0,180,255,.08)}
+  .hidden{display:none!important}
+  #hud{position:absolute;inset:0;pointer-events:none;padding:16px;display:flex;flex-direction:column;justify-content:space-between}
+  .hud-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .chip{background:rgba(10,16,24,.78);border:1px solid rgba(255,255,255,.12);padding:8px 14px;border-radius:10px;font-weight:700;font-size:14px;letter-spacing:.5px;backdrop-filter:blur(8px)}
+  #hudLap{color:#4fc3f7}
+  #hudTime{color:#ffd54f;font-variant-numeric:tabular-nums}
+  #hudSpeed{color:#7bed9f;font-variant-numeric:tabular-nums}
+  #centerMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(60px,18vw,160px);font-weight:900;color:#fff;text-shadow:0 0 40px rgba(79,195,247,.8);pointer-events:none}
+  #overlay{position:absolute;inset:0;background:rgba(8,12,18,.92);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:20px;z-index:10}
+  .panel{width:100%;max-width:400px;background:#111820;border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .panel h1{font-size:26px;margin-bottom:6px;letter-spacing:-.5px}
+  .panel .sub{color:#7d8590;font-size:13px;margin-bottom:22px}
+  .btn{display:block;width:100%;padding:14px;margin-top:10px;border:none;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;transition:.15s;font-family:inherit}
+  .btn-primary{background:linear-gradient(135deg,#1e88e5,#00acc1);color:#fff}
+  .btn-primary:hover{filter:brightness(1.15);transform:translateY(-1px)}
+  .btn-secondary{background:#1c2630;color:#c9d1d9;border:1px solid rgba(255,255,255,.1)}
+  .btn-secondary:hover{background:#243040}
+  .btn:disabled{opacity:.4;cursor:not-allowed;transform:none;filter:none}
+  input{width:100%;padding:14px;margin-top:10px;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:#0a0e14;color:#fff;font-size:18px;text-align:center;letter-spacing:6px;font-weight:800;text-transform:uppercase;font-family:inherit;outline:none}
+  input:focus{border-color:#1e88e5;box-shadow:0 0 0 3px rgba(30,136,229,.2)}
+  .code{font-size:40px;font-weight:900;letter-spacing:12px;color:#4fc3f7;margin:16px 0;padding:16px;background:#0a0e14;border-radius:12px;border:1px dashed rgba(79,195,247,.4)}
+  .players{list-style:none;margin:16px 0;text-align:left}
+  .players li{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#0a0e14;border-radius:8px;margin-bottom:6px;font-size:14px;font-weight:600}
+  .dot{width:12px;height:12px;border-radius:50%;flex-shrink:0}
+  .err{color:#ff6b81;font-size:13px;margin-top:10px;min-height:18px}
+  .stat{display:flex;justify-content:space-between;padding:10px 14px;background:#0a0e14;border-radius:10px;margin-top:8px;font-size:14px}
+  .stat b{color:#4fc3f7}
+  #touch{position:absolute;inset:0;pointer-events:none;z-index:5}
+  .pad{position:absolute;bottom:16px;display:flex;gap:12px;pointer-events:auto}
+  .pad.left{left:16px}
+  .pad.right{right:16px}
+  .pad button{width:72px;height:72px;border-radius:50%;border:2px solid rgba(255,255,255,.2);background:rgba(20,30,42,.75);color:#fff;font-size:26px;font-weight:900;backdrop-filter:blur(8px);cursor:pointer;touch-action:none;font-family:inherit}
+  .pad button:active{background:rgba(30,136,229,.6);transform:scale(.93)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="canvas"></canvas>
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="chip" id="hudLap">LAP 1/3</div>
+      <div style="display:flex;gap:10px">
+        <div class="chip" id="hudTime">0.00</div>
+        <div class="chip" id="hudSpeed">0 km/h</div>
+      </div>
+    </div>
+  </div>
+  <div id="centerMsg" class="hidden"></div>
+  <div id="touch" class="hidden">
+    <div class="pad left">
+      <button data-k="left">◀</button>
+      <button data-k="right">▶</button>
+    </div>
+    <div class="pad right">
+      <button data-k="down">▼</button>
+      <button data-k="up">▲</button>
+    </div>
+  </div>
+  <div id="overlay"></div>
+</div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const W = 900, H = 900;
+const CX = 450, CY = 450;
+const R_OUT = 425, R_IN = 250;
+const R_MID = (R_OUT + R_IN) / 2;
+const CAR_R = 14;
+const LAPS = 3;
+const ACCEL = 820, BRAKE = 1500;
+const MAX_SPEED = 520, REV_MAX = 170;
+const TURN_RATE = 3.9;
+const COAST = 0.30;
+const OBSTACLES = [{deg:0,type:'pillar'},{deg:120,type:'pillar'},{deg:240,type:'pillar'}];
+const BOOSTS = [{deg:60,type:'boost'},{deg:180,type:'boost'},{deg:300,type:'boost'}];
+const PILLAR_R = 28;
+const BOOST_R = 27;
+const COLORS = ['#ff4757','#2ed573','#3742fa','#ffa502','#a55eea','#1e90ff','#ff6b81','#7bed9f','#ffd32a','#00d8d6'];
+const PEER_PREFIX = 'rcr-';
 
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let scale = 1;
+function resize() {
+  const size = Math.min(window.innerWidth, window.innerHeight) * 0.98;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = size + 'px';
+  canvas.style.height = size + 'px';
+  canvas.width = Math.floor(size * dpr);
+  canvas.height = Math.floor(size * dpr);
+  scale = canvas.width / W;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const S = { screen:'menu', isHost:false, roomCode:'', myId:'', myName:'', racing:false, countdown:0, elapsed:0, finished:false };
+const players = new Map();
+let local = null;
+let peer = null;
+let hostConn = null;
+let clientConns = [];
+let sendTimer = 0;
+const input = { up:false, down:false, left:false, right:false };
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b) => v<a?a:v>b?b:v;
+const rad = d => d * Math.PI / 180;
+
+function colorFor(id) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+function randomCode() {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for (let i = 0; i < 5; i++) s += c[Math.floor(Math.random() * c.length)];
+  return s;
+}
+function rr(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+const overlay = $('overlay');
+let hostId = null;
+
+function showMenu() {
+  S.screen = 'menu';
+  overlay.classList.remove('hidden');
+  overlay.innerHTML = `
+    <div class="panel">
+      <h1>🏁 온라인 레이싱</h1>
+      <div class="sub">방을 만들거나 코드로 참여하세요</div>
+      <input id="nameInput" placeholder="닉네임" maxlength="8" value="">
+      <button class="btn btn-primary" id="btnCreate">방 만들기</button>
+      <input id="codeInput" placeholder="방 코드 5자리" maxlength="5">
+      <button class="btn btn-secondary" id="btnJoin">참여하기</button>
+      <div class="err" id="menuErr"></div>
+    </div>`;
+  $('nameInput').value = S.myName || '';
+  $('btnCreate').onclick = async () => {
+    S.myName = ($('nameInput').value || 'Player').trim().slice(0,8) || 'Player';
+    $('btnCreate').disabled = true;
+    $('menuErr').textContent = '방 생성 중...';
+    try { await createRoom(); showLobby(); }
+    catch (e) { $('menuErr').textContent = '방 생성 실패: ' + (e.message || e); $('btnCreate').disabled = false; }
+  };
+  $('btnJoin').onclick = async () => {
+    S.myName = ($('nameInput').value || 'Player').trim().slice(0,8) || 'Player';
+    const code = ($('codeInput').value || '').trim().toUpperCase();
+    if (code.length !== 5) { $('menuErr').textContent = '5자리 코드를 입력하세요'; return; }
+    $('btnJoin').disabled = true;
+    $('menuErr').textContent = '연결 중...';
+    try { await joinRoom(code); showLobby(); }
+    catch (e) { $('menuErr').textContent = (e.message || '연결 실패'); $('btnJoin').disabled = false; }
+  };
+}
+
+function showLobby() {
+  S.screen = 'lobby';
+  const list = [...players.values()];
+  const host = S.isHost;
+  overlay.classList.remove('hidden');
+  overlay.innerHTML = `
+    <div class="panel">
+      ${host ? `<h1>방이 생성됨</h1><div class="sub">친구에게 이 코드를 알려주세요</div><div class="code">${S.roomCode}</div>`
+             : `<h1>대기실</h1><div class="sub">호스트가 시작을 누르면 출발합니다</div><div class="code">${S.roomCode}</div>`}
+      <div style="font-size:13px;color:#7d8590;text-align:left;margin-bottom:6px">참가자 (${list.length})</div>
+      <ul class="players">
+        ${list.map(p => `<li><span class="dot" style="background:${p.color}"></span>${p.name}${p.id===S.myId?' <span style="color:#4fc3f7">(나)</span>':''}${p.id===hostId?' 👑':''}</li>`).join('')}
+      </ul>
+      ${host ? `<button class="btn btn-primary" id="btnStart">🏁 레이스 시작</button>`
+             : `<div class="sub" style="margin-top:16px">잠시만 기다려주세요...</div>`}
+      <button class="btn btn-secondary" id="btnLeave">나가기</button>
+      <div class="err" id="lobbyErr"></div>
+    </div>`;
+  const bs = $('btnStart');
+  if (bs) bs.onclick = () => { S.isHost && startRace(); };
+  $('btnLeave').onclick = () => leaveRoom();
+}
+
+function showResult(time) {
+  S.screen = 'result';
+  overlay.classList.remove('hidden');
+  $('hud').classList.add('hidden');
+  $('touch').classList.add('hidden');
+  overlay.innerHTML = `
+    <div class="panel">
+      <h1>🏁 완주!</h1>
+      <div class="sub">레이스를 완료했습니다</div>
+      <div class="stat"><span>기록</span><b>${time.toFixed(2)}초</b></div>
+      <div class="stat"><span>랩</span><b>${LAPS} / ${LAPS}</b></div>
+      <button class="btn btn-primary" id="btnLobby">${S.isHost ? '다시하기' : '대기실로'}</button>
+    </div>`;
+  $('btnLobby').onclick = () => { if (S.isHost) startRace(); else showLobby(); };
+}
+
+function leaveRoom() {
+  try { if (hostConn) hostConn.close(); } catch(e){}
+  try { clientConns.forEach(c => c.close()); } catch(e){}
+  try { if (peer) peer.destroy(); } catch(e){}
+  peer = null; hostConn = null; clientConns = [];
+  players.clear(); local = null;
+  S.roomCode = ''; S.isHost = false; S.racing = false;
+  showMenu();
+}
+
+function createRoom() {
+  return new Promise(async (resolve, reject) => {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const code = randomCode();
+      try {
+        await new Promise((res, rej) => {
+          const p = new Peer(PEER_PREFIX + code, { debug: 0 });
+          let settled = false;
+          const to = setTimeout(() => {
+            if (settled) return; settled = true;
+            try { p.destroy(); } catch(e){}
+            rej(new Error('시간 초과'));
+          }, 9000);
+          p.on('open', () => { if (settled) return; settled = true; clearTimeout(to); peer = p; res(); });
+          p.on('error', err => { if (settled) return; settled = true; clearTimeout(to); try { p.destroy(); } catch(e){} rej(err); });
+        });
+        S.isHost = true;
+        S.roomCode = code;
+        S.myId = PEER_PREFIX + code;
+        hostId = S.myId;
+        players.set(S.myId, { id:S.myId, name:S.myName, color:colorFor(S.myId), x:0, y:0, a:0, s:0, l:0 });
+        setupHost();
+        resolve();
+        return;
+      } catch (e) { console.warn('방 생성 재시도', e); }
+    }
+    reject(new Error('방 생성에 실패했습니다. 다시 시도해주세요.'));
+  });
+}
+
+function setupHost() {
+  peer.on('error', err => console.warn('host err', err));
+  peer.on('connection', conn => {
+    clientConns.push(conn);
+    conn.on('open', () => {
+      const pid = conn.peer;
+      const name = (conn.metadata && conn.metadata.name) || 'Player';
+      players.set(pid, { id:pid, name, color:colorFor(pid), x:0, y:0, a:0, s:0, l:0 });
+      broadcastLobby();
+    });
+    conn.on('data', data => handleHostData(conn, data));
+    conn.on('close', () => {
+      clientConns = clientConns.filter(c => c !== conn);
+      players.delete(conn.peer);
+      broadcastLobby();
+    });
+  });
+}
+
+function joinRoom(code) {
+  return new Promise((resolve, reject) => {
+    const p = new Peer(null, { debug: 0 });
+    let settled = false;
+    const to = setTimeout(() => {
+      if (settled) return; settled = true;
+      try { p.destroy(); } catch(e){}
+      reject(new Error('연결 시간 초과'));
+    }, 15000);
+    p.on('error', err => {
+      if (settled) return; settled = true;
+      clearTimeout(to);
+      try { p.destroy(); } catch(e){}
+      reject(new Error(err.type === 'peer-unavailable' ? '방을 찾을 수 없습니다. 코드를 확인하세요.' : '연결에 실패했습니다.'));
+    });
+    p.on('open', () => {
+      const conn = p.connect(PEER_PREFIX + code, { reliable: true, metadata: { name: S.myName } });
+      conn.on('open', () => {
+        if (settled) { conn.close(); return; }
+        settled = true;
+        clearTimeout(to);
+        peer = p; hostConn = conn;
+        S.isHost = false;
+        S.roomCode = code;
+        S.myId = p.id;
+        conn.on('data', handleClientData);
+        conn.on('close', () => {
+          if (S.screen !== 'menu') { alert('호스트와 연결이 끊겼습니다.'); leaveRoom(); }
+        });
+        resolve();
+      });
+      conn.on('error', err => {
+        if (settled) return; settled = true;
+        clearTimeout(to);
+        try { p.destroy(); } catch(e){}
+        reject(new Error('연결에 실패했습니다.'));
+      });
+    });
+  });
+}
+
+function broadcastLobby() {
+  if (!S.isHost) return;
+  const list = [...players.values()].map(p => ({ id:p.id, name:p.name, color:p.color }));
+  const msg = { t:'lobby', list, hostId };
+  clientConns.forEach(c => { if (c.open) c.send(msg); });
+  if (S.screen === 'lobby') showLobby();
+}
+
+function broadcastState() {
+  if (!S.isHost || clientConns.length === 0) return;
+  const list = [...players.values()].map(p => ({
+    i: p.id, x: Math.round(p.x), y: Math.round(p.y),
+    a: Math.round(p.a * 1000) / 1000, s: Math.round(p.s), l: p.l
+  }));
+  const msg = { t:'state', p:list };
+  clientConns.forEach(c => { if (c.open) c.send(msg); });
+}
+
+function handleHostData(conn, data) {
+  if (data.t === 'me') {
+    const p = players.get(conn.peer);
+    if (p) { p.x = data.x; p.y = data.y; p.a = data.a; p.s = data.s; p.l = data.l; }
+  } else if (data.t === 'finish') {
+    if (!players.has(conn.peer)) return;
+    const msg = { t:'finished', id: conn.peer, name: players.get(conn.peer).name, time: data.time };
+    clientConns.forEach(c => { if (c.open) c.send(msg); });
+  }
+}
+
+function handleClientData(data) {
+  if (data.t === 'lobby') {
+    players.clear();
+    data.list.forEach(p => players.set(p.id, { id:p.id, name:p.name, color:p.color, x:0, y:0, a:0, s:0, l:0 }));
+    hostId = data.hostId;
+    if (S.screen === 'lobby') showLobby();
+  } else if (data.t === 'start') {
+    beginRace();
+  } else if (data.t === 'state') {
+    data.p.forEach(p => {
+      if (p.i === S.myId) return;
+      const ex = players.get(p.i);
+      if (ex) { ex.x = p.x; ex.y = p.y; ex.a = p.a; ex.s = p.s; ex.l = p.l; }
+    });
+  }
+}
+
+function startRace() {
+  if (!S.isHost) return;
+  S.racing = false; S.finished = false; S.elapsed = 0;
+  const ids = [...players.keys()].sort();
+  ids.forEach((id, i) => {
+    const pos = startPos(i);
+    const p = players.get(id);
+    p.x = pos.x; p.y = pos.y; p.a = pos.a; p.s = 0; p.l = 0;
+  });
+  const myIdx = ids.indexOf(S.myId);
+  const pos = startPos(myIdx < 0 ? 0 : myIdx);
+  local = { x: pos.x, y: pos.y, a: pos.a, s: 0, lap: 0, progress: 0,
+    prevAngle: Math.atan2(pos.y - CY, pos.x - CX), boost: 0, finished: false, finishTime: 0 };
+  S.countdown = 3.0; S.screen = 'game';
+  overlay.innerHTML = ''; overlay.classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  if ($('touch')) $('touch').classList.remove('hidden');
+  clientConns.forEach(c => { if (c.open) c.send({ t:'start' }); });
+}
+
+function beginRace() {
+  const ids = [...players.keys()].sort();
+  ids.forEach((id, i) => {
+    const pos = startPos(i);
+    const p = players.get(id);
+    p.x = pos.x; p.y = pos.y; p.a = pos.a; p.s = 0; p.l = 0;
+  });
+  const myIdx = ids.indexOf(S.myId);
+  const pos = startPos(myIdx < 0 ? 0 : myIdx);
+  local = { x: pos.x, y: pos.y, a: pos.a, s: 0, lap: 0, progress: 0,
+    prevAngle: Math.atan2(pos.y - CY, pos.x - CX), boost: 0, finished: false, finishTime: 0 };
+  S.racing = false; S.finished = false; S.elapsed = 0; S.countdown = 3.0;
+  S.screen = 'game';
+  overlay.innerHTML = ''; overlay.classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  if ($('touch')) $('touch').classList.remove('hidden');
+}
+
+function startPos(i) {
+  const row = Math.floor(i / 2);
+  const side = i % 2;
+  const ang = Math.PI / 2 + rad(7) * (row + 1);
+  const r = R_MID + (side === 0 ? -42 : 42);
+  return { x: CX + Math.cos(ang) * r, y: CY + Math.sin(ang) * r, a: ang - Math.PI / 2 };
+}
+
+function updateLocal(dt) {
+  if (!local || local.finished) return;
+  const speedRatio = Math.min(Math.abs(local.s) / 170, 1);
+  let steer = 0;
+  if (input.left) steer -= 1;
+  if (input.right) steer += 1;
+  if (steer !== 0 && speedRatio > 0.05) {
+    local.a += steer * TURN_RATE * speedRatio * dt * (local.s < 0 ? -1 : 1);
+  }
+  const boosting = local.boost > 0;
+  const maxSp = boosting ? MAX_SPEED * 1.55 : MAX_SPEED;
+  const acc = boosting ? ACCEL * 1.9 : ACCEL;
+  if (input.up) local.s += acc * dt;
+  else if (input.down) local.s -= BRAKE * dt;
+  else local.s *= Math.pow(COAST, dt);
+  local.s = clamp(local.s, -REV_MAX, maxSp);
+  if (boosting) local.boost -= dt;
+  local.x += Math.cos(local.a) * local.s * dt;
+  local.y += Math.sin(local.a) * local.s * dt;
+  collideWalls(local);
+  collideObstacles(local);
+  checkBoosts(local);
+  const ang = Math.atan2(local.y - CY, local.x - CX);
+  let d = ang - local.prevAngle;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  local.progress -= d;
+  local.prevAngle = ang;
+  const newLap = Math.floor(local.progress / (Math.PI * 2));
+  if (newLap > local.lap) {
+    local.lap = newLap;
+    if (local.lap >= LAPS && !local.finished) {
+      local.finished = true;
+      local.finishTime = S.elapsed;
+      onLocalFinish();
+    }
+  }
+}
+
+function collideWalls(car) {
+  const dx = car.x - CX, dy = car.y - CY;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.001) return;
+  const nx = dx / dist, ny = dy / dist;
+  let vx = Math.cos(car.a) * car.s;
+  let vy = Math.sin(car.a) * car.s;
+  let changed = false;
+  if (dist > R_OUT - CAR_R) {
+    car.x = CX + nx * (R_OUT - CAR_R);
+    car.y = CY + ny * (R_OUT - CAR_R);
+    const dot = vx * nx + vy * ny;
+    if (dot > 0) { vx -= dot * nx; vy -= dot * ny; changed = true; }
+  }
+  if (dist < R_IN + CAR_R) {
+    car.x = CX + nx * (R_IN + CAR_R);
+    car.y = CY + ny * (R_IN + CAR_R);
+    const dot = vx * nx + vy * ny;
+    if (dot < 0) { vx -= dot * nx; vy -= dot * ny; changed = true; }
+  }
+  if (changed) car.s = (vx * Math.cos(car.a) + vy * Math.sin(car.a)) * 0.85;
+}
+
+function collideObstacles(car) {
+  for (const o of OBSTACLES) {
+    const a = rad(o.deg);
+    const px = CX + Math.cos(a) * R_MID;
+    const py = CY + Math.sin(a) * R_MID;
+    const dx = car.x - px, dy = car.y - py;
+    const d = Math.hypot(dx, dy);
+    const minD = PILLAR_R + CAR_R;
+    if (d < minD && d > 0.001) {
+      const nx = dx / d, ny = dy / d;
+      car.x = px + nx * minD;
+      car.y = py + ny * minD;
+      let vx = Math.cos(car.a) * car.s;
+      let vy = Math.sin(car.a) * car.s;
+      const dot = vx * nx + vy * ny;
+      if (dot < 0) { vx -= dot * nx; vy -= dot * ny; }
+      car.s = (vx * Math.cos(car.a) + vy * Math.sin(car.a)) * 0.75;
+    }
+  }
+}
+
+function checkBoosts(car) {
+  for (const b of BOOSTS) {
+    const a = rad(b.deg);
+    const px = CX + Math.cos(a) * R_MID;
+    const py = CY + Math.sin(a) * R_MID;
+    const d = Math.hypot(car.x - px, car.y - py);
+    if (d < BOOST_R + CAR_R * 0.5) {
+      if (car.boost <= 0.2) {
+        car.boost = 1.6;
+        car.s = Math.min(car.s + 120, MAX_SPEED * 1.55);
+      }
+    }
+  }
+}
+
+function onLocalFinish() {
+  if (S.isHost) {
+    clientConns.forEach(c => { if (c.open) c.send({ t:'finished', id: S.myId, name: S.myName, time: local.finishTime }); });
+    showResult(local.finishTime);
+  } else {
+    if (hostConn && hostConn.open) hostConn.send({ t:'finish', time: local.finishTime });
+    showResult(local.finishTime);
+  }
+}
+
+let lastT = 0;
+function loop(t) {
+  const dt = Math.min((t - lastT) / 1000, 0.05);
+  lastT = t;
+  if (S.screen === 'game') {
+    if (S.countdown > 0) {
+      S.countdown -= dt;
+      if (S.countdown <= 0) { S.countdown = 0; S.racing = true; }
+    }
+    if (S.racing) {
+      S.elapsed += dt;
+      updateLocal(dt);
+      const me = players.get(S.myId);
+      if (me && local) { me.x = local.x; me.y = local.y; me.a = local.a; me.s = local.s; me.l = local.lap; }
+      sendTimer += dt;
+      if (sendTimer >= 0.05) {
+        sendTimer = 0;
+        if (S.isHost) broadcastState();
+        else if (hostConn && hostConn.open && local) {
+          hostConn.send({ t:'me', x: local.x, y: local.y, a: local.a, s: local.s, l: local.lap });
+        }
+      }
+    }
+  }
+  render();
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+
+function render() {
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.fillStyle = '#0f1a12';
+  ctx.fillRect(0, 0, W, H);
+  ctx.beginPath(); ctx.arc(CX, CY, R_OUT, 0, Math.PI * 2); ctx.fillStyle = '#2b2d38'; ctx.fill();
+  ctx.beginPath(); ctx.arc(CX, CY, R_IN, 0, Math.PI * 2); ctx.fillStyle = '#0f1a12'; ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = '#e8ecf4';
+  ctx.beginPath(); ctx.arc(CX, CY, R_OUT, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(CX, CY, R_IN, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([34, 34]); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.beginPath(); ctx.arc(CX, CY, R_MID, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  for (const b of BOOSTS) {
+    const a = rad(b.deg);
+    const px = CX + Math.cos(a) * R_MID;
+    const py = CY + Math.sin(a) * R_MID;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(a + Math.PI / 2);
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, BOOST_R);
+    g.addColorStop(0, 'rgba(0,255,180,0.55)'); g.addColorStop(1, 'rgba(0,255,180,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, BOOST_R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,255,180,0.7)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, BOOST_R, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(0,255,180,0.9)';
+    ctx.beginPath(); ctx.moveTo(0,-12); ctx.lineTo(9,4); ctx.lineTo(3,4); ctx.lineTo(3,12);
+    ctx.lineTo(-3,12); ctx.lineTo(-3,4); ctx.lineTo(-9,4); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  for (const o of OBSTACLES) {
+    const a = rad(o.deg);
+    const px = CX + Math.cos(a) * R_MID;
+    const py = CY + Math.sin(a) * R_MID;
+    ctx.beginPath(); ctx.arc(px, py, PILLAR_R, 0, Math.PI * 2);
+    const g = ctx.createRadialGradient(px - 8, py - 8, 4, px, py, PILLAR_R);
+    g.addColorStop(0, '#ff8a5b'); g.addColorStop(1, '#b3401f');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = '#ffd0a8'; ctx.lineWidth = 3; ctx.stroke();
+  }
+  drawStartLine();
+  if (S.screen === 'game' || S.screen === 'lobby') {
+    for (const p of players.values()) {
+      if (p.id === S.myId && local) drawCar(local.x, local.y, local.a, p.color, true, local.boost > 0);
+      else drawCar(p.x, p.y, p.a, p.color, false, false);
+      drawName(p.x, p.y, p.name || '', p.id === S.myId);
+    }
+  }
+  const cm = $('centerMsg');
+  if (S.screen === 'game' && S.countdown > 0) {
+    const n = Math.ceil(S.countdown);
+    cm.textContent = n > 0 ? n : 'GO!';
+    cm.classList.remove('hidden');
+    cm.style.color = n === 1 ? '#ff4757' : n === 2 ? '#ffa502' : '#4fc3f7';
+  } else if (S.screen === 'game' && S.racing && S.elapsed < 0.9) {
+    cm.textContent = 'GO!'; cm.classList.remove('hidden'); cm.style.color = '#2ed573';
+  } else cm.classList.add('hidden');
+}
+
+function drawStartLine() {
+  ctx.save();
+  ctx.translate(CX, CY);
+  ctx.rotate(Math.PI / 2);
+  const len = R_OUT - R_IN;
+  const step = 22;
+  for (let i = 0; i < len; i += step) {
+    const h = Math.min(step, len - i);
+    for (let j = 0; j < 2; j++) {
+      const white = (Math.floor(i / step) + j) % 2 === 0;
+      ctx.fillStyle = white ? '#f5f7fa' : '#161a22';
+      ctx.fillRect(R_IN + i, -13 + j * 13, h, 13);
+    }
+  }
+  ctx.restore();
+}
+
+function drawCar(x, y, angle, color, isMe, boosting) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  rr(ctx, -18, -8, 36, 20, 6); ctx.fill();
+  if (boosting) { ctx.shadowColor = '#00ffb4'; ctx.shadowBlur = 22; }
+  ctx.fillStyle = color;
+  rr(ctx, -18, -9, 36, 18, 6); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(10,15,25,0.7)';
+  rr(ctx, -4, -6, 12, 12, 3); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  rr(ctx, -2, -5, 8, 4, 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  rr(ctx, 12, -5, 4, 10, 2); ctx.fill();
+  if (isMe) { ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2;
+    rr(ctx, -18, -9, 36, 18, 6); ctx.stroke(); }
+  ctx.restore();
+}
+
+function drawName(x, y, name, isMe) {
+  if (!name) return;
+  ctx.save();
+  ctx.font = '700 13px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  const w = ctx.measureText(name).width + 12;
+  ctx.fillStyle = isMe ? 'rgba(30,136,229,0.85)' : 'rgba(10,16,24,0.75)';
+  rr(ctx, x - w / 2, y - 42, w, 20, 6); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillText(name, x, y - 28);
+  ctx.restore();
+}
+
+function updateHUD() {
+  if (S.screen !== 'game' || !local) return;
+  $('hudLap').textContent = `LAP ${Math.min(local.lap + 1, LAPS)}/${LAPS}`;
+  $('hudTime').textContent = S.elapsed.toFixed(2);
+  $('hudSpeed').textContent = Math.round(Math.abs(local.s) * 0.5) + ' km/h';
+}
+
+window.addEventListener('keydown', e => {
+  switch (e.key) {
+    case 'ArrowUp': case 'w': case 'W': input.up = true; e.preventDefault(); break;
+    case 'ArrowDown': case 's': case 'S': input.down = true; e.preventDefault(); break;
+    case 'ArrowLeft': case 'a': case 'A': input.left = true; e.preventDefault(); break;
+    case 'ArrowRight': case 'd': case 'D': input.right = true; e.preventDefault(); break;
+  }
+});
+window.addEventListener('keyup', e => {
+  switch (e.key) {
+    case 'ArrowUp': case 'w': case 'W': input.up = false; break;
+    case 'ArrowDown': case 's': case 'S': input.down = false; break;
+    case 'ArrowLeft': case 'a': case 'A': input.left = false; break;
+    case 'ArrowRight': case 'd': case 'D': input.right = false; break;
+  }
+});
+
+document.querySelectorAll('#touch .pad button').forEach(btn => {
+  const k = btn.dataset.k;
+  const down = e => { e.preventDefault(); input[k] = true; };
+  const up = e => { e.preventDefault(); input[k] = false; };
+  btn.addEventListener('pointerdown', down);
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointercancel', up);
+  btn.addEventListener('pointerleave', up);
+});
+
+if (typeof Peer === 'undefined') {
+  overlay.innerHTML = `<div class="panel"><h1>오류</h1><div class="sub">네트워크 라이브러리를 불러오지 못했습니다.<br>인터넷 연결을 확인해주세요.</div></div>`;
+} else {
+  showMenu();
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
