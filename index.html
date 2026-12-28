@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>🏁 온라인 레이싱 (쉬움)</title>
+<title>🏁 온라인 레이싱 (5랩)</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
   html,body{width:100%;height:100%;overflow:hidden;background:#0a0e14;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Malgun Gothic',sans-serif;color:#e6edf3}
@@ -51,7 +51,7 @@
   <canvas id="canvas"></canvas>
   <div id="hud" class="hidden">
     <div class="hud-top">
-      <div class="chip" id="hudLap">LAP 1/2</div>
+      <div class="chip" id="hudLap">LAP 1/5</div>
       <div style="display:flex;gap:8px">
         <div class="chip" id="hudTime">0.00</div>
         <div class="chip" id="hudSpeed">0 km/h</div>
@@ -73,20 +73,20 @@
 </div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
-const W = 900, H = 900;
-const CX = 450, CY = 450;
-const R_OUT = 425, R_IN = 250;
+const W = 1200, H = 1200;
+const CX = 600, CY = 600;
+const R_OUT = 570, R_IN = 340;
 const R_MID = (R_OUT + R_IN) / 2;
-const CAR_R = 14;
-const LAPS = 2;
+const CAR_R = 16;
+const LAPS = 5;
 
-const ACCEL = 900, BRAKE = 1700;
-const MAX_SPEED = 480, REV_MAX = 150;
-const TURN_RATE = 4.6;
+const ACCEL = 950, BRAKE = 1700;
+const MAX_SPEED = 540, REV_MAX = 170;
+const TURN_RATE = 4.2;
 
 const OBSTACLES = [
-  { deg: 0,   r: R_OUT - 45 },
-  { deg: 180, r: R_IN + 45 }
+  { deg: 0,   r: R_OUT - 60 },
+  { deg: 180, r: R_IN + 60 }
 ];
 const BOOSTS = [
   { deg: 45,  r: R_MID },
@@ -94,8 +94,8 @@ const BOOSTS = [
   { deg: 225, r: R_MID },
   { deg: 315, r: R_MID }
 ];
-const PILLAR_R = 24;
-const BOOST_R = 28;
+const PILLAR_R = 28;
+const BOOST_R = 32;
 
 const COLORS = ['#ff4757','#2ed573','#3742fa','#ffa502','#a55eea','#1e90ff','#ff6b81','#7bed9f','#ffd32a','#00d8d6'];
 const PEER_PREFIX = 'rcr-';
@@ -181,7 +181,7 @@ function showMenu() {
   overlay.innerHTML = `
     <div class="panel">
       <h1>🏁 온라인 레이싱</h1>
-      <div class="sub">쉬움 모드 · 자동 가속 · 2랩</div>
+      <div class="sub">쉬움 모드 · 자동 가속 · 5랩 · 긴 코스</div>
       <input id="nameInput" placeholder="닉네임" maxlength="8" value="">
       <button class="btn btn-primary" id="btnCreate">방 만들기</button>
       <input id="codeInput" placeholder="방 코드 5자리" maxlength="5">
@@ -447,7 +447,7 @@ function startPos(i) {
   const row = Math.floor(i / 2);
   const side = i % 2;
   const ang = Math.PI / 2 + rad(7) * (row + 1);
-  const r = R_MID + (side === 0 ? -42 : 42);
+  const r = R_MID + (side === 0 ? -57 : 57);
   return { x: CX + Math.cos(ang) * r, y: CY + Math.sin(ang) * r, a: ang - Math.PI / 2 };
 }
 
@@ -456,7 +456,6 @@ function updateLocal(dt) {
 
   const speedRatio = Math.min(Math.abs(local.s) / 150, 1);
 
-  // 1) 직접 조향
   let steer = 0;
   if (input.left) steer -= 1;
   if (input.right) steer += 1;
@@ -464,7 +463,6 @@ function updateLocal(dt) {
     local.a += steer * TURN_RATE * speedRatio * dt * (local.s < 0 ? -1 : 1);
   }
 
-  // 2) 자동 트랙 유지 보조 (트랙 중앙으로 부드럽게)
   const dx = local.x - CX, dy = local.y - CY;
   const r = Math.hypot(dx, dy);
   if (r > 1) {
@@ -479,7 +477,6 @@ function updateLocal(dt) {
     local.a += clamp(diff, -1, 1) * TURN_RATE * strength * Math.max(speedRatio, 0.25) * dt;
   }
 
-  // 3) 자동 가속 + 브레이크
   const boosting = local.boost > 0;
   const maxSp = boosting ? MAX_SPEED * 1.55 : MAX_SPEED;
   const acc = boosting ? ACCEL * 1.7 : ACCEL;
@@ -492,16 +489,13 @@ function updateLocal(dt) {
   local.s = clamp(local.s, -REV_MAX, maxSp);
   if (boosting) local.boost -= dt;
 
-  // 4) 이동
   local.x += Math.cos(local.a) * local.s * dt;
   local.y += Math.sin(local.a) * local.s * dt;
 
-  // 5) 충돌
   collideWalls(local);
   collideObstacles(local);
   checkBoosts(local);
 
-  // 6) 랩 카운트
   const ang = Math.atan2(local.y - CY, local.x - CX);
   let d = ang - local.prevAngle;
   while (d > Math.PI) d -= Math.PI * 2;
@@ -635,11 +629,11 @@ function render() {
   ctx.beginPath(); ctx.arc(CX, CY, R_IN, 0, Math.PI * 2);
   ctx.fillStyle = '#0f1a12'; ctx.fill();
 
-  ctx.lineWidth = 8; ctx.strokeStyle = '#e8ecf4';
+  ctx.lineWidth = 11; ctx.strokeStyle = '#e8ecf4';
   ctx.beginPath(); ctx.arc(CX, CY, R_OUT, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.arc(CX, CY, R_IN, 0, Math.PI * 2); ctx.stroke();
 
-  ctx.setLineDash([34, 34]); ctx.lineWidth = 5;
+  ctx.setLineDash([45, 45]); ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(255,255,255,0.22)';
   ctx.beginPath(); ctx.arc(CX, CY, R_MID, 0, Math.PI * 2); ctx.stroke();
   ctx.setLineDash([]);
@@ -651,7 +645,7 @@ function render() {
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(a + Math.PI / 2);
-    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, BOOST_R);
+    const g = ctx.createRadialGradient(0, 0, 5, 0, 0, BOOST_R);
     g.addColorStop(0, 'rgba(0,255,180,0.55)');
     g.addColorStop(1, 'rgba(0,255,180,0)');
     ctx.fillStyle = g;
@@ -661,9 +655,9 @@ function render() {
     ctx.beginPath(); ctx.arc(0, 0, BOOST_R, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = 'rgba(0,255,180,0.9)';
     ctx.beginPath();
-    ctx.moveTo(0, -12); ctx.lineTo(9, 4); ctx.lineTo(3, 4);
-    ctx.lineTo(3, 12); ctx.lineTo(-3, 12); ctx.lineTo(-3, 4);
-    ctx.lineTo(-9, 4); ctx.closePath(); ctx.fill();
+    ctx.moveTo(0, -14); ctx.lineTo(10, 5); ctx.lineTo(3.5, 5);
+    ctx.lineTo(3.5, 14); ctx.lineTo(-3.5, 14); ctx.lineTo(-3.5, 5);
+    ctx.lineTo(-10, 5); ctx.closePath(); ctx.fill();
     ctx.restore();
   }
 
@@ -672,7 +666,7 @@ function render() {
     const px = CX + Math.cos(a) * o.r;
     const py = CY + Math.sin(a) * o.r;
     ctx.beginPath(); ctx.arc(px, py, PILLAR_R, 0, Math.PI * 2);
-    const g = ctx.createRadialGradient(px - 7, py - 7, 3, px, py, PILLAR_R);
+    const g = ctx.createRadialGradient(px - 8, py - 8, 4, px, py, PILLAR_R);
     g.addColorStop(0, '#ff8a5b'); g.addColorStop(1, '#b3401f');
     ctx.fillStyle = g; ctx.fill();
     ctx.strokeStyle = '#ffd0a8'; ctx.lineWidth = 3; ctx.stroke();
@@ -704,13 +698,13 @@ function drawStartLine() {
   ctx.translate(CX, CY);
   ctx.rotate(Math.PI / 2);
   const len = R_OUT - R_IN;
-  const step = 22;
+  const step = 28;
   for (let i = 0; i < len; i += step) {
     const h = Math.min(step, len - i);
     for (let j = 0; j < 2; j++) {
       const white = (Math.floor(i / step) + j) % 2 === 0;
       ctx.fillStyle = white ? '#f5f7fa' : '#161a22';
-      ctx.fillRect(R_IN + i, -13 + j * 13, h, 13);
+      ctx.fillRect(R_IN + i, -14 + j * 14, h, 14);
     }
   }
   ctx.restore();
@@ -722,27 +716,27 @@ function drawCar(x, y, angle, color, isMe, boosting) {
   ctx.rotate(angle);
 
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  rr(ctx, -18, -8, 36, 20, 6); ctx.fill();
+  rr(ctx, -22, -10, 44, 24, 7); ctx.fill();
 
-  if (boosting) { ctx.shadowColor = '#00ffb4'; ctx.shadowBlur = 22; }
+  if (boosting) { ctx.shadowColor = '#00ffb4'; ctx.shadowBlur = 26; }
 
   ctx.fillStyle = color;
-  rr(ctx, -18, -9, 36, 18, 6); ctx.fill();
+  rr(ctx, -22, -11, 44, 22, 7); ctx.fill();
   ctx.shadowBlur = 0;
 
   ctx.fillStyle = 'rgba(10,15,25,0.7)';
-  rr(ctx, -4, -6, 12, 12, 3); ctx.fill();
+  rr(ctx, -5, -7, 14, 14, 4); ctx.fill();
 
   ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  rr(ctx, -2, -5, 8, 4, 2); ctx.fill();
+  rr(ctx, -2, -6, 10, 6, 2.5); ctx.fill();
 
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  rr(ctx, 12, -5, 4, 10, 2); ctx.fill();
+  rr(ctx, 14, -6, 5, 12, 2.5); ctx.fill();
 
   if (isMe) {
     ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 2;
-    rr(ctx, -18, -9, 36, 18, 6); ctx.stroke();
+    ctx.lineWidth = 2.5;
+    rr(ctx, -22, -11, 44, 22, 7); ctx.stroke();
   }
 
   ctx.restore();
@@ -751,13 +745,13 @@ function drawCar(x, y, angle, color, isMe, boosting) {
 function drawName(x, y, name, isMe) {
   if (!name) return;
   ctx.save();
-  ctx.font = '700 13px -apple-system, sans-serif';
+  ctx.font = '700 16px -apple-system, sans-serif';
   ctx.textAlign = 'center';
-  const w = ctx.measureText(name).width + 12;
+  const w = ctx.measureText(name).width + 16;
   ctx.fillStyle = isMe ? 'rgba(30,136,229,0.85)' : 'rgba(10,16,24,0.75)';
-  rr(ctx, x - w / 2, y - 42, w, 20, 6); ctx.fill();
+  rr(ctx, x - w / 2, y - 52, w, 24, 7); ctx.fill();
   ctx.fillStyle = '#fff';
-  ctx.fillText(name, x, y - 28);
+  ctx.fillText(name, x, y - 35);
   ctx.restore();
 }
 
